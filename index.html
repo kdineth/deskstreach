@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Guardian - iOS 26 Mobile</title>
+    <!-- AI & UI Dependencies -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;800&display=swap');
+        
+        :root {
+            --ice-blue: #0ea5e9;
+            --ios-bg: #f8fafc;
+        }
+
+        body {
+            background: #f8fafc;
+            color: #0f172a;
+            font-family: 'Inter', -apple-system, sans-serif;
+            overflow: hidden;
+            touch-action: none;
+        }
+
+        .ios-card {
+            background: rgba(255, 255, 255, 0.8);
+            backdrop-filter: blur(20px) saturate(180%);
+            border: 1px solid rgba(255, 255, 255, 0.5);
+            border-radius: 2rem;
+        }
+
+        /* Warning Overlays */
+        #proximity-overlay, #angle-overlay {
+            position: fixed;
+            inset: 0;
+            z-index: 1000;
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            background: rgba(255, 255, 255, 0.4);
+            backdrop-filter: blur(40px);
+            transition: all 0.3s ease;
+        }
+
+        .status-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 99px;
+            display: inline-block;
+            margin-right: 6px;
+        }
+
+        /* Mirror Camera View */
+        .mirror { transform: scaleX(-1); }
+        
+        /* Progress Circle */
+        .progress-ring {
+            transition: stroke-dashoffset 0.3s ease;
+            transform: rotate(-90deg);
+            transform-origin: 50% 50%;
+        }
+    </style>
+</head>
+<body class="p-6 pb-12 flex flex-col h-screen">
+
+    <!-- Proximity Warning (iOS 26 Frosted Glass) -->
+    <div id="proximity-overlay">
+        <div class="p-8 text-center">
+            <div class="text-6xl mb-6">👁️</div>
+            <h2 class="text-3xl font-extrabold tracking-tighter mb-2">Too Close.</h2>
+            <p class="text-slate-500 font-medium">Please move the phone at least 30cm away to protect your eyesight.</p>
+        </div>
+    </div>
+
+    <!-- Angle Warning -->
+    <div id="angle-overlay">
+        <div class="p-8 text-center">
+            <div class="text-6xl mb-6">🦒</div>
+            <h2 class="text-3xl font-extrabold tracking-tighter mb-2">Lift Up.</h2>
+            <p class="text-slate-500 font-medium">Raise the phone to eye level to reduce cervical spine pressure.</p>
+        </div>
+    </div>
+
+    <!-- App Header -->
+    <header class="flex justify-between items-start mb-8">
+        <div>
+            <h1 class="text-2xl font-extrabold tracking-tighter">Guardian</h1>
+            <p class="text-[10px] font-black uppercase tracking-widest text-sky-600">Active Mobile Defense</p>
+        </div>
+        <div class="flex gap-2">
+            <div class="p-2 bg-white border border-slate-200 rounded-full shadow-sm">
+                <svg class="w-5 h-5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4"></path></svg>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Visual Feed (Miniature) -->
+    <div class="relative w-full aspect-square bg-slate-200 rounded-[2.5rem] overflow-hidden mb-8 border-4 border-white shadow-xl">
+        <video id="input_video" class="hidden"></video>
+        <canvas id="output_canvas" class="w-full h-full mirror object-cover opacity-80"></canvas>
+        <div class="absolute inset-0 bg-gradient-to-t from-sky-500/10 to-transparent pointer-events-none"></div>
+        <div id="loading" class="absolute inset-0 bg-slate-100 flex flex-col items-center justify-center">
+            <div class="w-8 h-8 border-3 border-sky-500 border-t-transparent rounded-full animate-spin mb-3"></div>
+            <p class="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Waking Sensors...</p>
+        </div>
+    </div>
+
+    <!-- Biometric Widgets -->
+    <div class="grid grid-cols-2 gap-4 flex-1">
+        <div class="ios-card p-5 flex flex-col justify-between">
+            <div>
+                <span class="text-[9px] font-bold text-slate-400 uppercase tracking-widest block mb-1">Tilt Angle</span>
+                <div id="angle-val" class="text-3xl font-semibold tracking-tighter text-slate-900">0°</div>
+            </div>
+            <div id="angle-status" class="text-[10px] font-bold uppercase"><span class="status-dot bg-emerald-500"></span>Optimal</div>
+        </div>
+        
+        <div class="ios-card p-5 flex flex-col justify-between">
+            <div>
+                <span class="text-[9px] font-bold text-slate-400 uppercase tracking-widest block mb-1">Face Depth</span>
+                <div id="distance-val" class="text-3xl font-semibold tracking-tighter text-slate-900">--</div>
+            </div>
+            <div id="distance-status" class="text-[10px] font-bold uppercase"><span class="status-dot bg-slate-300"></span>Standby</div>
+        </div>
+    </div>
+
+    <!-- Controls -->
+    <div class="mt-8 space-y-3">
+        <button id="sensor-btn" onclick="requestMotionPermission()" class="w-full py-4 bg-white border border-slate-200 text-slate-900 font-bold rounded-2xl shadow-sm transition-all active:scale-95 text-sm uppercase tracking-widest">
+            Enable Tilt Sensors
+        </button>
+        <button id="camera-btn" onclick="startCamera()" class="w-full py-5 bg-slate-900 text-white font-bold rounded-3xl shadow-lg transition-all active:scale-95 text-sm uppercase tracking-widest">
+            Authorize Vision Guard
+        </button>
+    </div>
+
+    <script>
+        const videoElement = document.getElementById('input_video');
+        const canvasElement = document.getElementById('output_canvas');
+        const canvasCtx = canvasElement.getContext('2d');
+        const proximityOverlay = document.getElementById('proximity-overlay');
+        const angleOverlay = document.getElementById('angle-overlay');
+        
+        const angleValEl = document.getElementById('angle-val');
+        const angleStatusEl = document.getElementById('angle-status');
+        const distValEl = document.getElementById('distance-val');
+        const distStatusEl = document.getElementById('distance-status');
+        const loadingEl = document.getElementById('loading');
+
+        let isCameraActive = false;
+        let sensorActive = false;
+
+        // 1. ANGLE TRACKING (Accelerometer)
+        async function requestMotionPermission() {
+            if (typeof DeviceOrientationEvent.requestPermission === 'function') {
+                try {
+                    const permission = await DeviceOrientationEvent.requestPermission();
+                    if (permission === 'granted') {
+                        initOrientation();
+                    }
+                } catch (e) {
+                    alert("Permission denied or not on a mobile device.");
+                }
+            } else {
+                initOrientation();
+            }
+        }
+
+        function initOrientation() {
+            window.addEventListener('deviceorientation', (event) => {
+                sensorActive = true;
+                const tilt = Math.round(event.beta); // Front-to-back tilt
+                angleValEl.innerText = `${tilt}°`;
+
+                // If phone is tilted past 45 deg (pointing down)
+                if (tilt > 45) {
+                    angleOverlay.style.display = 'flex';
+                    angleStatusEl.innerHTML = `<span class="status-dot bg-rose-500"></span>Critical`;
+                    if (navigator.vibrate) navigator.vibrate(50);
+                } else {
+                    angleOverlay.style.display = 'none';
+                    angleStatusEl.innerHTML = `<span class="status-dot bg-emerald-500"></span>Optimal`;
+                }
+            });
+            document.getElementById('sensor-btn').innerText = "Sensors Active";
+            document.getElementById('sensor-btn').classList.add('opacity-50', 'pointer-events-none');
+        }
+
+        // 2. DISTANCE TRACKING (Vision AI)
+        const faceMesh = new FaceMesh({
+            locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/${file}`
+        });
+
+        faceMesh.setOptions({
+            maxNumFaces: 1,
+            refineLandmarks: true,
+            minDetectionConfidence: 0.5,
+            minTrackingConfidence: 0.5
+        });
+
+        faceMesh.onResults((results) => {
+            loadingEl.style.display = 'none';
+            canvasCtx.save();
+            canvasCtx.clearRect(0, 0, canvasElement.width, canvasElement.height);
+            canvasCtx.drawImage(results.image, 0, 0, canvasElement.width, canvasElement.height);
+
+            if (results.multiFaceLandmarks && results.multiFaceLandmarks.length > 0) {
+                const landmarks = results.multiFaceLandmarks[0];
+                
+                // Calculate distance based on eye iris distance (approximate)
+                // In a mobile view, the closer the face, the larger the distance between iris centers
+                const leftIris = landmarks[468];
+                const rightIris = landmarks[473];
+                const irisDist = Math.sqrt(
+                    Math.pow(leftIris.x - rightIris.x, 2) + 
+                    Math.pow(leftIris.y - rightIris.y, 2)
+                );
+
+                // irisDist is normalized (0 to 1). 
+                // Large irisDist = Close face.
+                const estDistance = Math.round(10 / irisDist); // Empirical estimation
+                distValEl.innerText = `${estDistance}cm`;
+
+                if (estDistance < 25) {
+                    proximityOverlay.style.display = 'flex';
+                    distStatusEl.innerHTML = `<span class="status-dot bg-rose-500"></span>Too Close`;
+                    if (navigator.vibrate) navigator.vibrate([100, 50, 100]);
+                } else {
+                    proximityOverlay.style.display = 'none';
+                    distStatusEl.innerHTML = `<span class="status-dot bg-emerald-500"></span>Safe`;
+                }
+
+                // Draw Iris Points for Feedback
+                canvasCtx.fillStyle = '#0ea5e9';
+                canvasCtx.beginPath();
+                canvasCtx.arc(leftIris.x * canvasElement.width, leftIris.y * canvasElement.height, 3, 0, Math.PI * 2);
+                canvasCtx.arc(rightIris.x * canvasElement.width, rightIris.y * canvasElement.height, 3, 0, Math.PI * 2);
+                canvasCtx.fill();
+            }
+            canvasCtx.restore();
+        });
+
+        async function startCamera() {
+            const camera = new Camera(videoElement, {
+                onFrame: async () => {
+                    await faceMesh.send({image: videoElement});
+                },
+                width: 640,
+                height: 640
+            });
+            camera.start();
+            document.getElementById('camera-btn').innerText = "Guardian Guarding";
+            document.getElementById('camera-btn').classList.add('opacity-50', 'pointer-events-none');
+        }
+
+        window.onload = () => {
+            canvasElement.width = 640;
+            canvasElement.height = 640;
+        };
+    </script>
+</body>
+</html>
