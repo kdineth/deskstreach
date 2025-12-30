@@ -3,137 +3,146 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>Guardian - iOS 26 Mobile</title>
-    <!-- AI & UI Dependencies -->
-    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh"></script>
+    <title>LurkBlocker - Privacy AI</title>
+    <!-- MediaPipe Face Detection -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_detection"></script>
     <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils"></script>
     <script src="https://cdn.tailwindcss.com"></script>
     <style>
         @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;800&display=swap');
         
-        :root {
-            --ice-blue: #0ea5e9;
-            --ios-bg: #f8fafc;
-        }
-
         body {
             background: #f8fafc;
             color: #0f172a;
-            font-family: 'Inter', -apple-system, sans-serif;
-            overflow: hidden;
-            touch-action: none;
+            font-family: 'Inter', sans-serif;
+            /* Allow vertical scrolling if content exceeds height */
+            overflow-y: auto;
+            -webkit-overflow-scrolling: touch;
         }
 
         .ios-card {
-            background: rgba(255, 255, 255, 0.8);
-            backdrop-filter: blur(20px) saturate(180%);
+            background: rgba(255, 255, 255, 0.7);
+            backdrop-filter: blur(20px) saturate(160%);
             border: 1px solid rgba(255, 255, 255, 0.5);
-            border-radius: 2rem;
+            border-radius: 2.5rem;
         }
 
-        /* Warning Overlays */
-        #proximity-overlay, #angle-overlay {
+        /* The Privacy Shield */
+        #privacy-blur {
             position: fixed;
             inset: 0;
-            z-index: 1000;
+            z-index: 9999;
+            background: rgba(255, 255, 255, 0.1);
+            backdrop-filter: blur(60px) brightness(1.1);
             display: none;
-            flex-direction: column;
             align-items: center;
             justify-content: center;
-            background: rgba(255, 255, 255, 0.4);
-            backdrop-filter: blur(40px);
-            transition: all 0.3s ease;
+            flex-direction: column;
+            transition: all 0.2s ease-in-out;
+            pointer-events: auto; /* Ensure it blocks interaction when visible */
         }
 
-        .status-dot {
-            width: 8px;
-            height: 8px;
-            border-radius: 99px;
-            display: inline-block;
-            margin-right: 6px;
-        }
-
-        /* Mirror Camera View */
         .mirror { transform: scaleX(-1); }
+
+        .status-pill {
+            padding: 4px 12px;
+            border-radius: 99px;
+            font-size: 10px;
+            font-weight: 800;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+        }
+
+        @keyframes pulse-red {
+            0% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.4); }
+            70% { box-shadow: 0 0 0 15px rgba(239, 68, 68, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); }
+        }
+        .warning-active { animation: pulse-red 1.5s infinite; }
         
-        /* Progress Circle */
-        .progress-ring {
-            transition: stroke-dashoffset 0.3s ease;
-            transform: rotate(-90deg);
-            transform-origin: 50% 50%;
+        /* Ensure buttons are easily tappable */
+        button {
+            touch-action: manipulation;
+            user-select: none;
         }
     </style>
 </head>
-<body class="p-6 pb-12 flex flex-col h-screen">
+<body class="p-6 min-h-screen flex flex-col">
 
-    <!-- Proximity Warning (iOS 26 Frosted Glass) -->
-    <div id="proximity-overlay">
-        <div class="p-8 text-center">
-            <div class="text-6xl mb-6">👁️</div>
-            <h2 class="text-3xl font-extrabold tracking-tighter mb-2">Too Close.</h2>
-            <p class="text-slate-500 font-medium">Please move the phone at least 30cm away to protect your eyesight.</p>
-        </div>
-    </div>
-
-    <!-- Angle Warning -->
-    <div id="angle-overlay">
-        <div class="p-8 text-center">
-            <div class="text-6xl mb-6">🦒</div>
-            <h2 class="text-3xl font-extrabold tracking-tighter mb-2">Lift Up.</h2>
-            <p class="text-slate-500 font-medium">Raise the phone to eye level to reduce cervical spine pressure.</p>
+    <!-- Privacy Shield Overlay -->
+    <div id="privacy-blur" onclick="dismissShield()">
+        <div class="bg-white/80 p-8 rounded-[3rem] shadow-2xl text-center border border-white max-w-[85%] animate-in fade-in zoom-in duration-300">
+            <div class="text-6xl mb-4">🕵️‍♂️</div>
+            <h2 class="text-2xl font-extrabold tracking-tighter mb-2">Lurker Detected</h2>
+            <p class="text-slate-500 text-sm font-medium mb-6">Privacy shield activated. Someone else is looking at your screen.</p>
+            <p class="text-[10px] text-slate-400 uppercase font-bold tracking-widest">Tap anywhere to dismiss</p>
         </div>
     </div>
 
     <!-- App Header -->
-    <header class="flex justify-between items-start mb-8">
+    <header class="flex justify-between items-center mb-8 shrink-0">
         <div>
-            <h1 class="text-2xl font-extrabold tracking-tighter">Guardian</h1>
-            <p class="text-[10px] font-black uppercase tracking-widest text-sky-600">Active Mobile Defense</p>
+            <h1 class="text-2xl font-black tracking-tighter text-slate-900">LurkBlocker</h1>
+            <p class="text-[10px] font-bold text-sky-600 uppercase tracking-widest">Neural Privacy v1.0</p>
         </div>
-        <div class="flex gap-2">
-            <div class="p-2 bg-white border border-slate-200 rounded-full shadow-sm">
-                <svg class="w-5 h-5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4"></path></svg>
-            </div>
+        <div class="w-10 h-10 rounded-full bg-white shadow-sm border border-slate-100 flex items-center justify-center">
+            <svg class="w-5 h-5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"></path></svg>
         </div>
     </header>
 
-    <!-- Main Visual Feed (Miniature) -->
-    <div class="relative w-full aspect-square bg-slate-200 rounded-[2.5rem] overflow-hidden mb-8 border-4 border-white shadow-xl">
-        <video id="input_video" class="hidden"></video>
-        <canvas id="output_canvas" class="w-full h-full mirror object-cover opacity-80"></canvas>
-        <div class="absolute inset-0 bg-gradient-to-t from-sky-500/10 to-transparent pointer-events-none"></div>
-        <div id="loading" class="absolute inset-0 bg-slate-100 flex flex-col items-center justify-center">
-            <div class="w-8 h-8 border-3 border-sky-500 border-t-transparent rounded-full animate-spin mb-3"></div>
-            <p class="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Waking Sensors...</p>
+    <!-- Content Wrapper to allow scrolling on small devices -->
+    <div class="flex-1 flex flex-col gap-6">
+        <!-- Main Switch -->
+        <div class="ios-card p-8 text-center shadow-sm shrink-0">
+            <span class="text-[10px] font-bold text-slate-400 uppercase tracking-[0.2em] block mb-6">Security Engine</span>
+            <div id="engine-display" class="w-32 h-32 mx-auto rounded-full border-8 border-slate-100 flex items-center justify-center transition-all duration-500">
+                <div id="engine-core" class="w-20 h-20 rounded-full bg-slate-200 shadow-inner flex items-center justify-center transition-all">
+                    <div class="w-4 h-4 bg-white rounded-full"></div>
+                </div>
+            </div>
+            <h3 id="engine-status-text" class="text-xl font-bold mt-6">System Standby</h3>
+            <p class="text-slate-400 text-xs mt-1">AI face detection is inactive</p>
+        </div>
+
+        <!-- Data Widgets -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 shrink-0">
+            <div class="ios-card p-5 flex flex-col justify-between min-h-[140px]">
+                <span class="text-[9px] font-bold text-slate-400 uppercase tracking-widest">Faces in View</span>
+                <div id="face-count" class="text-4xl font-light text-slate-900">0</div>
+                <div id="threat-level" class="status-pill bg-slate-100 text-slate-400 w-fit">No Threat</div>
+            </div>
+            <div class="ios-card p-5 flex flex-col justify-between relative overflow-hidden min-h-[140px]">
+                <video id="input_video" class="hidden" playsinline></video>
+                <canvas id="output_canvas" class="absolute inset-0 w-full h-full mirror object-cover opacity-20 grayscale"></canvas>
+                <span class="text-[9px] font-bold text-slate-400 uppercase tracking-widest relative z-10">AI Feed</span>
+                <span id="feed-status" class="text-xs font-bold text-slate-400 relative z-10">Neural Inactive</span>
+            </div>
+        </div>
+
+        <!-- Instructions (New, to explain functionality) -->
+        <div class="ios-card p-6 mb-4 shrink-0">
+            <h4 class="text-xs font-bold text-slate-400 uppercase tracking-widest mb-3">How it works</h4>
+            <ul class="text-xs text-slate-500 space-y-2">
+                <li class="flex items-center gap-2">
+                    <div class="w-1.5 h-1.5 rounded-full bg-sky-500"></div>
+                    Detects multiple people looking at your screen.
+                </li>
+                <li class="flex items-center gap-2">
+                    <div class="w-1.5 h-1.5 rounded-full bg-sky-500"></div>
+                    Activates a blur shield to protect your privacy.
+                </li>
+                <li class="flex items-center gap-2">
+                    <div class="w-1.5 h-1.5 rounded-full bg-sky-500"></div>
+                    Works entirely on-device for maximum security.
+                </li>
+            </ul>
         </div>
     </div>
 
-    <!-- Biometric Widgets -->
-    <div class="grid grid-cols-2 gap-4 flex-1">
-        <div class="ios-card p-5 flex flex-col justify-between">
-            <div>
-                <span class="text-[9px] font-bold text-slate-400 uppercase tracking-widest block mb-1">Tilt Angle</span>
-                <div id="angle-val" class="text-3xl font-semibold tracking-tighter text-slate-900">0°</div>
-            </div>
-            <div id="angle-status" class="text-[10px] font-bold uppercase"><span class="status-dot bg-emerald-500"></span>Optimal</div>
-        </div>
-        
-        <div class="ios-card p-5 flex flex-col justify-between">
-            <div>
-                <span class="text-[9px] font-bold text-slate-400 uppercase tracking-widest block mb-1">Face Depth</span>
-                <div id="distance-val" class="text-3xl font-semibold tracking-tighter text-slate-900">--</div>
-            </div>
-            <div id="distance-status" class="text-[10px] font-bold uppercase"><span class="status-dot bg-slate-300"></span>Standby</div>
-        </div>
-    </div>
-
-    <!-- Controls -->
-    <div class="mt-8 space-y-3">
-        <button id="sensor-btn" onclick="requestMotionPermission()" class="w-full py-4 bg-white border border-slate-200 text-slate-900 font-bold rounded-2xl shadow-sm transition-all active:scale-95 text-sm uppercase tracking-widest">
-            Enable Tilt Sensors
-        </button>
-        <button id="camera-btn" onclick="startCamera()" class="w-full py-5 bg-slate-900 text-white font-bold rounded-3xl shadow-lg transition-all active:scale-95 text-sm uppercase tracking-widest">
-            Authorize Vision Guard
+    <!-- Bottom Action -->
+    <div class="sticky bottom-0 bg-gradient-to-t from-[#f8fafc] via-[#f8fafc] to-transparent pt-6 pb-2 shrink-0">
+        <button id="toggle-btn" onclick="toggleEngine()" class="w-full py-6 bg-slate-900 text-white font-extrabold rounded-[2.2rem] shadow-xl shadow-slate-200 active:scale-95 transition-all uppercase tracking-widest text-[11px]">
+            Enable Privacy Shield
         </button>
     </div>
 
@@ -141,124 +150,123 @@
         const videoElement = document.getElementById('input_video');
         const canvasElement = document.getElementById('output_canvas');
         const canvasCtx = canvasElement.getContext('2d');
-        const proximityOverlay = document.getElementById('proximity-overlay');
-        const angleOverlay = document.getElementById('angle-overlay');
+        const privacyBlur = document.getElementById('privacy-blur');
         
-        const angleValEl = document.getElementById('angle-val');
-        const angleStatusEl = document.getElementById('angle-status');
-        const distValEl = document.getElementById('distance-val');
-        const distStatusEl = document.getElementById('distance-status');
-        const loadingEl = document.getElementById('loading');
+        const faceCountEl = document.getElementById('face-count');
+        const threatLevelEl = document.getElementById('threat-level');
+        const engineDisplay = document.getElementById('engine-display');
+        const engineCore = document.getElementById('engine-core');
+        const statusText = document.getElementById('engine-status-text');
+        const toggleBtn = document.getElementById('toggle-btn');
+        const feedStatusEl = document.getElementById('feed-status');
 
-        let isCameraActive = false;
-        let sensorActive = false;
+        let isEngineActive = false;
+        let camera = null;
 
-        // 1. ANGLE TRACKING (Accelerometer)
-        async function requestMotionPermission() {
-            if (typeof DeviceOrientationEvent.requestPermission === 'function') {
-                try {
-                    const permission = await DeviceOrientationEvent.requestPermission();
-                    if (permission === 'granted') {
-                        initOrientation();
-                    }
-                } catch (e) {
-                    alert("Permission denied or not on a mobile device.");
-                }
-            } else {
-                initOrientation();
-            }
-        }
-
-        function initOrientation() {
-            window.addEventListener('deviceorientation', (event) => {
-                sensorActive = true;
-                const tilt = Math.round(event.beta); // Front-to-back tilt
-                angleValEl.innerText = `${tilt}°`;
-
-                // If phone is tilted past 45 deg (pointing down)
-                if (tilt > 45) {
-                    angleOverlay.style.display = 'flex';
-                    angleStatusEl.innerHTML = `<span class="status-dot bg-rose-500"></span>Critical`;
-                    if (navigator.vibrate) navigator.vibrate(50);
-                } else {
-                    angleOverlay.style.display = 'none';
-                    angleStatusEl.innerHTML = `<span class="status-dot bg-emerald-500"></span>Optimal`;
-                }
-            });
-            document.getElementById('sensor-btn').innerText = "Sensors Active";
-            document.getElementById('sensor-btn').classList.add('opacity-50', 'pointer-events-none');
-        }
-
-        // 2. DISTANCE TRACKING (Vision AI)
-        const faceMesh = new FaceMesh({
-            locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/${file}`
+        const faceDetection = new FaceDetection({
+            locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/face_detection/${file}`
         });
 
-        faceMesh.setOptions({
-            maxNumFaces: 1,
-            refineLandmarks: true,
-            minDetectionConfidence: 0.5,
-            minTrackingConfidence: 0.5
+        faceDetection.setOptions({
+            model: 'short',
+            minDetectionConfidence: 0.6
         });
 
-        faceMesh.onResults((results) => {
-            loadingEl.style.display = 'none';
+        faceDetection.onResults((results) => {
+            if (!isEngineActive) return;
+
+            const count = results.detections ? results.detections.length : 0;
+            faceCountEl.innerText = count;
+
+            // Draw simplified feedback on canvas
             canvasCtx.save();
             canvasCtx.clearRect(0, 0, canvasElement.width, canvasElement.height);
             canvasCtx.drawImage(results.image, 0, 0, canvasElement.width, canvasElement.height);
-
-            if (results.multiFaceLandmarks && results.multiFaceLandmarks.length > 0) {
-                const landmarks = results.multiFaceLandmarks[0];
-                
-                // Calculate distance based on eye iris distance (approximate)
-                // In a mobile view, the closer the face, the larger the distance between iris centers
-                const leftIris = landmarks[468];
-                const rightIris = landmarks[473];
-                const irisDist = Math.sqrt(
-                    Math.pow(leftIris.x - rightIris.x, 2) + 
-                    Math.pow(leftIris.y - rightIris.y, 2)
-                );
-
-                // irisDist is normalized (0 to 1). 
-                // Large irisDist = Close face.
-                const estDistance = Math.round(10 / irisDist); // Empirical estimation
-                distValEl.innerText = `${estDistance}cm`;
-
-                if (estDistance < 25) {
-                    proximityOverlay.style.display = 'flex';
-                    distStatusEl.innerHTML = `<span class="status-dot bg-rose-500"></span>Too Close`;
-                    if (navigator.vibrate) navigator.vibrate([100, 50, 100]);
-                } else {
-                    proximityOverlay.style.display = 'none';
-                    distStatusEl.innerHTML = `<span class="status-dot bg-emerald-500"></span>Safe`;
-                }
-
-                // Draw Iris Points for Feedback
-                canvasCtx.fillStyle = '#0ea5e9';
-                canvasCtx.beginPath();
-                canvasCtx.arc(leftIris.x * canvasElement.width, leftIris.y * canvasElement.height, 3, 0, Math.PI * 2);
-                canvasCtx.arc(rightIris.x * canvasElement.width, rightIris.y * canvasElement.height, 3, 0, Math.PI * 2);
-                canvasCtx.fill();
-            }
             canvasCtx.restore();
+
+            if (count > 1) {
+                showShield();
+            } else {
+                hideShield();
+                threatLevelEl.innerText = count === 1 ? "Secure" : "No Face";
+                threatLevelEl.className = count === 1 ? "status-pill bg-emerald-500 text-white" : "status-pill bg-slate-100 text-slate-400";
+                engineDisplay.style.borderColor = '#0ea5e9';
+            }
         });
 
-        async function startCamera() {
-            const camera = new Camera(videoElement, {
-                onFrame: async () => {
-                    await faceMesh.send({image: videoElement});
-                },
-                width: 640,
-                height: 640
-            });
-            camera.start();
-            document.getElementById('camera-btn').innerText = "Guardian Guarding";
-            document.getElementById('camera-btn').classList.add('opacity-50', 'pointer-events-none');
+        function showShield() {
+            privacyBlur.style.display = 'flex';
+            threatLevelEl.innerText = "Lurker!";
+            threatLevelEl.className = "status-pill bg-rose-500 text-white warning-active";
+            engineDisplay.style.borderColor = '#ef4444';
+        }
+
+        function hideShield() {
+            privacyBlur.style.display = 'none';
+        }
+
+        function dismissShield() {
+            hideShield();
+            // Optionally pause detection briefly to allow user to adjust
+        }
+
+        async function toggleEngine() {
+            if (isEngineActive) {
+                // Stop the engine
+                isEngineActive = false;
+                if (camera) {
+                    await camera.stop();
+                }
+                
+                toggleBtn.innerText = "Enable Privacy Shield";
+                toggleBtn.className = "w-full py-6 bg-slate-900 text-white font-extrabold rounded-[2.2rem] shadow-xl active:scale-95 transition-all uppercase tracking-widest text-[11px]";
+                statusText.innerText = "System Standby";
+                feedStatusEl.innerText = "Neural Inactive";
+                feedStatusEl.className = "text-xs font-bold text-slate-400 relative z-10";
+                
+                engineDisplay.style.borderColor = '#f1f5f9';
+                engineCore.style.backgroundColor = '#e2e8f0';
+                faceCountEl.innerText = "0";
+                threatLevelEl.innerText = "No Threat";
+                threatLevelEl.className = "status-pill bg-slate-100 text-slate-400";
+                hideShield();
+            } else {
+                // Start the engine
+                isEngineActive = true;
+                toggleBtn.innerText = "Disable Privacy Shield";
+                toggleBtn.className = "w-full py-6 bg-white border-2 border-slate-900 text-slate-900 font-extrabold rounded-[2.2rem] shadow-xl active:scale-95 transition-all uppercase tracking-widest text-[11px]";
+                statusText.innerText = "Shield Active";
+                feedStatusEl.innerText = "Neural Active";
+                feedStatusEl.className = "text-xs font-bold text-sky-600 relative z-10";
+                engineCore.style.backgroundColor = '#0ea5e9';
+                
+                // Initialize camera only once
+                if (!camera) {
+                    camera = new Camera(videoElement, {
+                        onFrame: async () => {
+                            if (isEngineActive) await faceDetection.send({image: videoElement});
+                        },
+                        width: 640,
+                        height: 640
+                    });
+                }
+                
+                try {
+                    await camera.start();
+                } catch (err) {
+                    console.error("Camera access denied:", err);
+                    isEngineActive = false;
+                    statusText.innerText = "Camera Denied";
+                    engineCore.style.backgroundColor = '#ef4444';
+                }
+            }
         }
 
         window.onload = () => {
             canvasElement.width = 640;
             canvasElement.height = 640;
+            // Set initial state
+            hideShield();
         };
     </script>
 </body>
